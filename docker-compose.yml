@@ -1,0 +1,32 @@
+# Local MySQL for job_hunter.
+#
+# Quick start:
+#   npm run db:up
+#   npm run db:seed -- --email you@example.com --password yourpassword --name "Your Name"
+#   npm run dev
+#
+# Host port 3307 (not 3306) so this can run alongside talent_bridge's MySQL container.
+
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: job_hunter-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: job_hunter
+      MYSQL_USER: job_hunter
+      MYSQL_PASSWORD: job_hunter
+    ports:
+      - "3307:3306"
+    volumes:
+      - job_hunter_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  job_hunter_mysql_data:
