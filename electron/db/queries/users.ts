@@ -1,7 +1,6 @@
 import bcrypt from 'bcryptjs'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import { getPool } from '../index.js'
-import { DEFAULT_DAILY_APPLY_LIMIT } from '../../lib/constants.js'
 
 export interface UserRow {
   id: number
@@ -45,8 +44,10 @@ export async function getAccessExpiresAt(userId: number): Promise<Date | null> {
   return row?.access_expires_at ?? null
 }
 
-/** Per-user daily apply cap (admin-set via `npm run db:seed -- --daily-limit`),
- *  falling back to DEFAULT_DAILY_APPLY_LIMIT when the user has no override. */
+/** Per-user daily apply cap, set explicitly for every user via
+ *  `npm run db:seed -- --daily-limit`. No fallback — a NULL here means the user
+ *  was never given a limit and must be fixed with the seed script, not silently
+ *  papered over at read time. */
 export async function getDailyApplyLimit(userId: number): Promise<number> {
   const pool = getPool()
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -54,15 +55,25 @@ export async function getDailyApplyLimit(userId: number): Promise<number> {
     [userId]
   )
   const row = rows[0] as { daily_apply_limit: number | null } | undefined
-  return row?.daily_apply_limit ?? DEFAULT_DAILY_APPLY_LIMIT
+  if (row?.daily_apply_limit == null) {
+    throw new Error(
+      `User ${userId} has no daily_apply_limit set. Run: npm run db:seed -- --email <email> --daily-limit <N>`
+    )
+  }
+  return row.daily_apply_limit
 }
 
-export async function createUser(fullName: string, email: string, password: string): Promise<number> {
+export async function createUser(
+  fullName: string,
+  email: string,
+  password: string,
+  dailyApplyLimit: number
+): Promise<number> {
   const pool = getPool()
   const passwordHash = await bcrypt.hash(password, 10)
   const [result] = await pool.query<ResultSetHeader>(
-    'INSERT INTO users (full_name, email, password_hash) VALUES (?,?,?)',
-    [fullName, email, passwordHash]
+    'INSERT INTO users (full_name, email, password_hash, daily_apply_limit) VALUES (?,?,?,?)',
+    [fullName, email, passwordHash, dailyApplyLimit]
   )
   return result.insertId
 }

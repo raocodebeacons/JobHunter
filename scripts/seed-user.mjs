@@ -3,13 +3,15 @@
 // controls — the user is never deleted, just blocked/limited; see electron/lib/auth.ts,
 // electron/lib/autoApplyScheduler.ts, and electron/db/queries/users.ts).
 //
+// daily_apply_limit has no app-level default — it must be set explicitly for every
+// user, here at creation time.
+//
 // Usage:
-//   npm run db:seed -- --email you@example.com --password yourpassword --name "Your Name"
-//   npm run db:seed -- --email trial@example.com --password pw --name "Trial User" --ttl 3h
-//   npm run db:seed -- --email bob@example.com --ttl 1w              (extend an existing user — password/name optional)
+//   npm run db:seed -- --email you@example.com --password yourpassword --name "Your Name" --daily-limit 7
+//   npm run db:seed -- --email trial@example.com --password pw --name "Trial User" --daily-limit 7 --ttl 3h
+//   npm run db:seed -- --email bob@example.com --ttl 1w              (extend an existing user — password/name/daily-limit optional)
 //   npm run db:seed -- --email bob@example.com --ttl none            (clear expiration — permanent access again)
 //   npm run db:seed -- --email bob@example.com --daily-limit 25      (cap Bob at 25 applies/day)
-//   npm run db:seed -- --email bob@example.com --daily-limit default (clear override — back to the global default)
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import mysql from 'mysql2/promise'
@@ -47,17 +49,13 @@ function parseTtl(raw) {
   return new Date(Date.now() + n * msPerUnit)
 }
 
-// undefined = --daily-limit not passed at all (leave any existing override untouched)
-// null      = "default"/"none"/"clear" (explicitly remove the override — falls back
-//             to DEFAULT_DAILY_APPLY_LIMIT in electron/lib/constants.ts)
-// number    = the user's new per-day apply cap
+// undefined = --daily-limit not passed at all (leave an existing user's value untouched)
+// number    = the user's per-day apply cap — required when creating a new user
 function parseDailyLimit(raw) {
   if (raw === undefined) return undefined
-  const lower = raw.trim().toLowerCase()
-  if (['default', 'none', 'clear'].includes(lower)) return null
   const n = Number(raw)
   if (!Number.isInteger(n) || n < 0) {
-    console.error(`Invalid --daily-limit value "${raw}". Use a non-negative integer, or "default" to clear the override.`)
+    console.error(`Invalid --daily-limit value "${raw}". Use a non-negative integer.`)
     process.exit(1)
   }
   return n
@@ -68,7 +66,7 @@ const { email, password, name, ttl: ttlRaw } = args
 const dailyLimitRaw = args['daily-limit']
 
 if (!email) {
-  console.error('Usage: npm run db:seed -- --email you@example.com [--password pw] [--name "Your Name"] [--ttl 24h|1d|1w|none] [--daily-limit N|default]')
+  console.error('Usage: npm run db:seed -- --email you@example.com [--password pw] [--name "Your Name"] [--daily-limit N] [--ttl 24h|1d|1w|none]')
   process.exit(1)
 }
 
@@ -114,8 +112,8 @@ try {
   )
   const existing = existingRows[0]
 
-  if (!existing && (!password || !name)) {
-    console.error('Creating a new user requires both --password and --name.')
+  if (!existing && (!password || !name || dailyLimit === undefined)) {
+    console.error('Creating a new user requires --password, --name, and --daily-limit.')
     process.exit(1)
   }
 
@@ -148,10 +146,8 @@ try {
       ? 'no expiration'
       : `access expires ${expiresAt.toISOString()}`
   const limitMsg = dailyLimit === undefined
-    ? (existing ? 'daily limit unchanged' : 'default daily limit')
-    : dailyLimit === null
-      ? 'default daily limit'
-      : `daily limit ${dailyLimit}/day`
+    ? 'daily limit unchanged'
+    : `daily limit ${dailyLimit}/day`
   console.log(`✓ User ready: ${email} (${expiryMsg}, ${limitMsg})`)
 } finally {
   await pool.end()

@@ -76,7 +76,8 @@ export const MIGRATION_STATEMENTS = [
   // see requireAuth()/restoreSession() in electron/lib/auth.ts. Never deletes the user.
   `ALTER TABLE users ADD COLUMN access_expires_at DATETIME NULL`,
   // Admin-set per-user daily apply cap (set via `npm run db:seed -- --daily-limit`).
-  // NULL = use DEFAULT_DAILY_APPLY_LIMIT — see getDailyApplyLimit() in
-  // electron/db/queries/users.ts.
+  // Must be set explicitly for every user — getDailyApplyLimit() in
+  // electron/db/queries/users.ts throws if it's still NULL, rather than
+  // silently falling back to a hardcoded default.
   `ALTER TABLE users ADD COLUMN daily_apply_limit INT NULL`,
 ]
